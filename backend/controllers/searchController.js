@@ -1,6 +1,6 @@
 const Post = require("../models/Post");
 
-// Search posts by title, body, or tags
+// Search posts by title or content, with optional filters and pagination
 const searchPosts = async (req, res) => {
   try {
     const {
@@ -9,23 +9,16 @@ const searchPosts = async (req, res) => {
       author,
       sort = "newest",
       page = 1,
-      limit = 10
+      limit = 10,
     } = req.query;
 
-    const query = {
-      isDisabled: false
-    };
+    const query = { isDisabled: false };
 
-    // Text search
     if (q) {
-      query.$or = [
-        { title: { $regex: q, $options: "i" } },
-        { body: { $regex: q, $options: "i" } },
-        { tags: { $regex: q, $options: "i" } }
-      ];
+      const regex = { $regex: q.trim(), $options: "i" };
+      query.$or = [{ title: regex }, { content: regex }];
     }
 
-    // Additional filters
     if (category) {
       query.category = category;
     }
@@ -34,34 +27,28 @@ const searchPosts = async (req, res) => {
       query.author = author;
     }
 
-    // Sorting
-    let sortOption = { createdAt: -1 };
+    const sortOption = sort === "oldest" ? { createdAt: 1 } : { createdAt: -1 };
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = Math.min(50, Math.max(1, Number(limit) || 10));
 
-    if (sort === "oldest") {
-      sortOption = { createdAt: 1 };
-    }
-
-    const posts = await Post.find(query)
-      .populate("author", "username")
-      .sort(sortOption)
-      .skip((page - 1) * limit)
-      .limit(Number(limit));
-
-    const total = await Post.countDocuments(query);
+    const [posts, total] = await Promise.all([
+      Post.find(query)
+        .populate("author", "username")
+        .sort(sortOption)
+        .skip((pageNum - 1) * limitNum)
+        .limit(limitNum),
+      Post.countDocuments(query),
+    ]);
 
     res.json({
       posts,
       total,
-      page: Number(page),
-      pages: Math.ceil(total / limit)
+      page: pageNum,
+      pages: Math.ceil(total / limitNum),
     });
   } catch (error) {
-    res.status(500).json({
-      message: error.message
-    });
+    res.status(500).json({ message: error.message });
   }
 };
 
-module.exports = {
-  searchPosts
-};
+module.exports = { searchPosts };

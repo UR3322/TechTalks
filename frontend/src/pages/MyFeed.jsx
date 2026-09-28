@@ -10,7 +10,7 @@ const MyFeed = () => {
   useEffect(() => {
     const fetchFeed = async () => {
       try {
-        const { data } = await API.get('/posts/feed');
+        const { data } = await API.get('/feed');
         // Handle cases where data might be an object containing the array
         setPosts(Array.isArray(data) ? data : data.posts || []);
       } catch (err) {

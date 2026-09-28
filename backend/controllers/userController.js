@@ -1,52 +1,6 @@
 const User = require("../models/User");
-const jwt = require("jsonwebtoken");
-
-// Helper to generate JWT
-const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: "30d" });
-};
-
-// ======================
-// AUTHENTICATION
-// ======================
-
-const registerUser = async (req, res) => {
-  try {
-    const { username, email, password } = req.body;
-    const userExists = await User.findOne({ email });
-    if (userExists) return res.status(400).json({ message: "User already exists" });
-
-    const user = await User.create({ username, email, password });
-    res.status(201).json({
-      _id: user._id,
-      username: user.username,
-      email: user.email,
-      token: generateToken(user._id),
-    });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
-const loginUser = async (req, res) => {
-  try {
-    const { email, password } = req.body;
-    const user = await User.findOne({ email });
-
-    if (user && (await user.matchPassword(password))) {
-      res.json({
-        _id: user._id,
-        username: user.username,
-        email: user.email,
-        token: generateToken(user._id),
-      });
-    } else {
-      res.status(401).json({ message: "Invalid email or password" });
-    }
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
+const Post = require("../models/Post");
+const notify = require("../utils/notify");
 
 // ======================
 // PROFILE MANAGEMENT
@@ -56,16 +10,37 @@ const getProfile = async (req, res) => {
   res.json(req.user);
 };
 
+// Public profile of any user, with their visible posts
+const getUserProfile = async (req, res) => {
+  try {
+    const profileUser = await User.findById(req.params.id).select("-password");
+
+    if (!profileUser || !profileUser.isActive) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    const posts = await Post.find({ author: profileUser._id, isDisabled: false })
+      .sort({ createdAt: -1 });
+
+    res.json({ user: profileUser, posts });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 const updateProfile = async (req, res) => {
   try {
     const user = await User.findById(req.user._id);
 
-    user.username = req.body.username || user.username;
-    user.email = req.body.email || user.email;
-    user.bio = req.body.bio || user.bio;
+    if (req.body.username) user.username = req.body.username.trim();
+    if (req.body.email) user.email = req.body.email.toLowerCase().trim();
+    if (req.body.bio !== undefined) user.bio = req.body.bio;
 
     if (req.body.password) {
-      user.password = req.body.password;
+      if (req.body.password.length < 6) {
+        return res.status(400).json({ message: "Password must be at least 6 characters" });
+      }
+      user.password = req.body.password; // hashed by the pre-save hook
     }
 
     const updatedUser = await user.save();
@@ -83,25 +58,42 @@ const updateProfile = async (req, res) => {
 };
 
 // ======================
-// FOLLOW USER
+// FOLLOW / UNFOLLOW
 // ======================
+
 const followUser = async (req, res) => {
   try {
-    const userToFollow = await User.findById(req.params.id);
-    const currentUser = await User.findById(req.user._id);
-
-    if (!userToFollow) return res.status(404).json({ message: "User not found" });
-
     if (req.params.id === req.user._id.toString()) {
       return res.status(400).json({ message: "You cannot follow yourself" });
     }
 
-    if (currentUser.following.includes(userToFollow._id)) {
+    const userToFollow = await User.findById(req.params.id);
+
+    if (!userToFollow || !userToFollow.isActive) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    const alreadyFollowing = req.user.following.some((id) => id.equals(userToFollow._id));
+
+    if (alreadyFollowing) {
       return res.status(400).json({ message: "Already following user" });
     }
 
-    await currentUser.updateOne({ $push: { following: req.params.id } });
-    await userToFollow.updateOne({ $push: { followers: req.user._id } });
+    // $addToSet keeps the arrays duplicate-free even under concurrent requests
+    await User.updateOne(
+      { _id: req.user._id },
+      { $addToSet: { following: userToFollow._id } }
+    );
+    await User.updateOne(
+      { _id: userToFollow._id },
+      { $addToSet: { followers: req.user._id } }
+    );
+
+    await notify({
+      recipient: userToFollow._id,
+      sender: req.user._id,
+      type: "follow",
+    });
 
     res.json({ message: "User followed successfully" });
   } catch (error) {
@@ -109,18 +101,22 @@ const followUser = async (req, res) => {
   }
 };
 
-// ======================
-// UNFOLLOW USER
-// ======================
 const unfollowUser = async (req, res) => {
   try {
     const userToUnfollow = await User.findById(req.params.id);
-    const currentUser = await User.findById(req.user._id);
 
-    if (!userToUnfollow) return res.status(404).json({ message: "User not found" });
+    if (!userToUnfollow) {
+      return res.status(404).json({ message: "User not found" });
+    }
 
-    await currentUser.updateOne({ $pull: { following: req.params.id } });
-    await userToUnfollow.updateOne({ $pull: { followers: req.user._id } });
+    await User.updateOne(
+      { _id: req.user._id },
+      { $pull: { following: userToUnfollow._id } }
+    );
+    await User.updateOne(
+      { _id: userToUnfollow._id },
+      { $pull: { followers: req.user._id } }
+    );
 
     res.json({ message: "User unfollowed successfully" });
   } catch (error) {
@@ -131,20 +127,19 @@ const unfollowUser = async (req, res) => {
 // ======================
 // GET ALL USERS
 // ======================
+
 const getAllUsers = async (req, res) => {
   try {
-    const users = await User.find().select("username bio followers");
+    const users = await User.find({ isActive: true }).select("username bio followers");
     res.json(users);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
-// EXPORTS
 module.exports = {
-  registerUser,
-  loginUser,
   getProfile,
+  getUserProfile,
   updateProfile,
   followUser,
   unfollowUser,

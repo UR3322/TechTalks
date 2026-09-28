@@ -63,9 +63,9 @@ const getAllPosts = async (req, res) => {
       title: post.title,
       author: post.author,
       createdAt: post.createdAt,
-      averageRating: post.averageRating,
       commentsCount: post.comments.length,
-      isDisabled: post.isDisabled
+      likesCount: post.likes.length,
+      isDisabled: post.isDisabled,
     }));
 
     res.json(formattedPosts);
@@ -82,13 +82,7 @@ const getPostDetails = async (req, res) => {
   try {
     const post = await Post.findById(req.params.id)
       .populate("author", "username email")
-      .populate({
-        path: "comments",
-        populate: {
-          path: "author",
-          select: "username email"
-        }
-      });
+      .populate("comments.user", "username email");
 
     if (!post) {
       return res.status(404).json({

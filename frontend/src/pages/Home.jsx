@@ -24,7 +24,7 @@ function Home() {
   // --- LIKE LOGIC ---
   const handleLike = async (postId) => {
     try {
-      const { data } = await API.post(`/posts/${postId}/like`);
+      const { data } = await API.put(`/posts/${postId}/like`);
       // Update only the specific post in the state
       setPosts(posts.map(p => p._id === postId ? data : p));
     } catch (err) {

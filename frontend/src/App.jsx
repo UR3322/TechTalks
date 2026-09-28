@@ -6,6 +6,7 @@ import Register from './pages/Register';
 import MyFeed from './pages/MyFeed';
 import MyProfile from './pages/MyProfile';
 import CreatePost from "./pages/CreatePost";
+import EditPost from "./pages/EditPost";
 import PrivateRoute from './components/PrivateRoute';
 import UserProfile from './pages/UserProfile';
 
@@ -20,6 +21,14 @@ function App() {
           <Route path="/register" element={<Register />} />
           <Route path="/user/:id" element={<UserProfile />} />
           <Route path="/create-post" element={<CreatePost />} />
+          <Route
+            path="/edit-post/:id"
+            element={
+              <PrivateRoute>
+                <EditPost />
+              </PrivateRoute>
+            }
+          />
 
           <Route
             path="/feed"

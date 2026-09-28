@@ -1,7 +1,8 @@
 import axios from 'axios';
 
 const instance = axios.create({
-  baseURL: 'http://localhost:5005/api',
+  // Set VITE_API_URL in a .env file for deployments; falls back to local dev
+  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5005/api',
 });
 
 // Add a request interceptor to include the token
